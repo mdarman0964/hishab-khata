@@ -82,6 +82,11 @@ input[type=number],input[type=text],input[type=date]{background:var(--bg2);borde
 .pay .meta small{color:var(--muted);font-size:12px}
 .del{width:34px;height:34px;border-radius:10px;color:var(--rose);background:rgba(240,138,138,.1)}
 .empty-msg{color:var(--muted);font-size:14px;padding:4px 0 10px}
+.extraline{position:relative;z-index:1;margin-top:10px;font-size:14px;color:var(--mint);font-weight:600}
+.kindrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.kindbtn{padding:11px;border-radius:14px;background:var(--bg2);border:1px solid var(--line);color:var(--muted);font-weight:600;transition:.15s}
+.kindbtn.active{background:linear-gradient(135deg,var(--mint),#2fa87e);color:#06231a;border-color:transparent}
+.pay .amt.extra{color:var(--mint)}
 
 .addpay{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .addpay .full{grid-column:1/-1}
@@ -149,6 +154,7 @@ dialog h3{margin-bottom:12px;font-size:17px}
       <div class="stat"><span>মোট পাওনা</span><b id="sEarn">0</b></div>
       <div class="stat"><span>নেওয়া হয়েছে</span><b id="sPaid">0</b></div>
     </div>
+    <div class="extraline" id="sExtra" hidden></div>
   </section>
 
   <section class="card">
@@ -172,6 +178,21 @@ dialog h3{margin-bottom:12px;font-size:17px}
       <input type="date" id="pDate">
       <input type="text" id="pNote" class="full" placeholder="নোট (ঐচ্ছিক)">
       <button class="btn full" id="addPay">বেতন যোগ করুন</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>অতিরিক্ত পাওনা <small id="extraTotal"></small></h2>
+    <div id="extraList"></div>
+    <div class="kindrow">
+      <button class="kindbtn active" id="kindOvertime" type="button">Overtime</button>
+      <button class="kindbtn" id="kindGari" type="button">গাড়ি ভাড়া</button>
+    </div>
+    <div class="addpay">
+      <input type="number" id="eAmt" inputmode="decimal" min="0" placeholder="টাকার পরিমাণ">
+      <input type="date" id="eDate">
+      <input type="text" id="eNote" class="full" placeholder="নোট (ঐচ্ছিক)">
+      <button class="btn full" id="addExtra">যোগ করুন</button>
     </div>
   </section>
 
@@ -219,7 +240,7 @@ async function load() {
     data = await r.json();
     setSync('সেভ আছে', true);
   } catch (e) { setSync('সার্ভার পাওয়া যাচ্ছে না', false); }
-  if (!data.workers.length) data.workers.push({id: uid(), name: 'নতুন', rate: 0, days: {}, payments: []});
+  if (!data.workers.length) data.workers.push({id: uid(), name: 'নতুন', rate: 0, days: {}, payments: [], extras: []});
   current = data.workers[0].id;
   render();
 }
@@ -241,6 +262,10 @@ function save() {
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 2200); }
 
 function monthPayments(w) { return w.payments.filter(p => p.date.startsWith(key())); }
+const extrasOf = w => w.extras || [];
+function monthExtras(w, k) { return extrasOf(w).filter(e => e.date.startsWith(k || key())); }
+const extraSum = (w, kind, k) => sum(monthExtras(w, k).filter(e => e.kind === kind));
+let extraKind = 'overtime';
 const sum = arr => arr.reduce((a, p) => a + (+p.amount || 0), 0);
 
 function render() {
@@ -258,7 +283,7 @@ function render() {
   const add = document.createElement('button');
   add.className = 'chip add'; add.textContent = '+ নতুন';
   add.onclick = () => ask('নতুন জনের নাম', '', name => {
-    const nw = {id: uid(), name, rate: 0, days: {}, payments: []};
+    const nw = {id: uid(), name, rate: 0, days: {}, payments: [], extras: []};
     data.workers.push(nw); current = nw.id; save(); render();
   });
   box.appendChild(add);
@@ -266,19 +291,23 @@ function render() {
   $('monthTitle').textContent = MONTHS[view.getMonth()] + ' ' + fmt(view.getFullYear()).replace(/,/g, '');
 
   const days = w.days[key()] || [];
-  const earned = days.length * (+w.rate || 0);
+  const otTotal = extraSum(w, 'overtime'), gariTotal = extraSum(w, 'gari');
+  const earned = days.length * (+w.rate || 0) + otTotal + gariTotal;
   const paid = sum(monthPayments(w));
   const due = earned - paid;
 
   $('sDays').textContent = fmt(days.length);
   $('sEarn').textContent = money(earned);
   $('sPaid').textContent = money(paid);
+  const exLine = $('sExtra');
+  if (otTotal || gariTotal) { exLine.hidden = false; exLine.textContent = 'Overtime ' + money(otTotal) + ' · গাড়ি ভাড়া ' + money(gariTotal) + ' (মোট পাওনায় যোগ আছে)'; }
+  else exLine.hidden = true;
 
   const dueEl = $('due');
   dueEl.className = 'due ' + (due > 0 ? 'pos' : due < 0 ? 'neg' : 'zero');
   dueEl.textContent = money(Math.abs(due));
   $('dueLabel').textContent = due < 0 ? 'বেশি নেওয়া হয়েছে' : (due === 0 ? 'হিসাব মিলে গেছে' : 'এই মাসে বাকি আছে');
-  $('dueNote').textContent = (+w.rate || 0) === 0 ? 'দৈনিক মজুরি দিলে পাওনা হিসাব হবে' : '';
+  $('dueNote').textContent = (+w.rate || 0) === 0 && !otTotal && !gariTotal ? 'দৈনিক মজুরি দিলে পাওনা হিসাব হবে' : '';
 
   $('rate').value = w.rate || '';
 
@@ -334,13 +363,33 @@ function render() {
   });
   $('pDate').value = todayStr();
 
+  // extras (overtime / গাড়ি ভাড়া)
+  const eList = $('extraList'); eList.innerHTML = '';
+  const me = monthExtras(w).sort((a, b) => a.date.localeCompare(b.date));
+  $('extraTotal').textContent = me.length ? 'মোট ' + money(sum(me)) : '';
+  if (!me.length) { const m = document.createElement('div'); m.className = 'empty-msg'; m.textContent = 'এই মাসে এখনো কোনো overtime বা গাড়ি ভাড়া যোগ হয়নি।'; eList.appendChild(m); }
+  me.forEach(e => {
+    const row = document.createElement('div'); row.className = 'pay';
+    const a = document.createElement('div'); a.className = 'amt extra'; a.textContent = money(e.amount);
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const n = document.createElement('div'); n.textContent = (e.kind === 'gari' ? 'গাড়ি ভাড়া' : 'Overtime') + (e.note ? ' · ' + e.note : '');
+    const s2 = document.createElement('small'); const dt = new Date(e.date + 'T00:00:00'); s2.textContent = fmt(dt.getDate()) + ' ' + MONTHS[dt.getMonth()];
+    meta.append(n, s2);
+    const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.setAttribute('aria-label', 'মুছুন');
+    del.onclick = () => { if (confirm('এই এন্ট্রি মুছে ফেলবেন?')) { w.extras = extrasOf(w).filter(x => x.id !== e.id); save(); render(); } };
+    row.append(a, meta, del); eList.appendChild(row);
+  });
+  $('eDate').value = todayStr();
+  $('kindOvertime').classList.toggle('active', extraKind === 'overtime');
+  $('kindGari').classList.toggle('active', extraKind === 'gari');
+
   // all time
   const mBox = $('aMonths'); mBox.innerHTML = '';
-  const keys = Object.keys(w.days).filter(k => w.days[k].length).sort().reverse();
+  const keys = [...new Set([...Object.keys(w.days).filter(k => w.days[k].length), ...extrasOf(w).map(e => e.date.slice(0, 7))])].sort().reverse();
   if (!keys.length) { const m = document.createElement('div'); m.className = 'empty-msg'; m.textContent = 'এখনো কোনো কাজের দিন টিক দেওয়া হয়নি।'; mBox.appendChild(m); }
   keys.forEach(k => {
     const [yy, mm] = k.split('-').map(Number);
-    const ds = w.days[k].slice().sort((a, b) => a - b);
+    const ds = (w.days[k] || []).slice().sort((a, b) => a - b);
     const row = document.createElement('div'); row.className = 'mrow' + (k === key() ? ' cur' : '');
     const head = document.createElement('div'); head.className = 'mhead';
     const nm = document.createElement('span'); nm.className = 'mname'; nm.textContent = MONTHS[mm - 1] + ' ' + fmt(yy).replace(/,/g, '');
@@ -359,7 +408,8 @@ function render() {
     });
     row.append(head, lab, rg, dates);
     const mPaid = sum(w.payments.filter(p => p.date.startsWith(k)));
-    const mEarn = ds.length * (+w.rate || 0);
+    const mOt = extraSum(w, 'overtime', k), mGari = extraSum(w, 'gari', k);
+    const mEarn = ds.length * (+w.rate || 0) + mOt + mGari;
     const grid4 = document.createElement('div'); grid4.className = 'mstats';
     [['কাজের দিন', fmt(ds.length) + ' দিন', 'days'], ['পাওনা', money(mEarn), ''], ['নেওয়া', money(mPaid), ''], ['বাকি', money(mEarn - mPaid), 'due']].forEach(([l, v, c]) => {
       const box = document.createElement('div'); box.className = 'mst ' + c;
@@ -368,6 +418,7 @@ function render() {
       box.append(s1, b1); grid4.appendChild(box);
     });
     row.appendChild(grid4);
+    if (mOt || mGari) { const ex = document.createElement('div'); ex.className = 'mdue'; ex.textContent = 'Overtime ' + money(mOt) + ' · গাড়ি ভাড়া ' + money(mGari) + ' (পাওনায় যোগ আছে)'; row.appendChild(ex); }
     row.onclick = () => { view = new Date(yy, mm - 1, 1); render(); window.scrollTo({top: 0, behavior: 'smooth'}); };
     mBox.appendChild(row);
   });
@@ -385,7 +436,7 @@ $('prev').onclick = () => { view.setMonth(view.getMonth() - 1); render(); };
 $('next').onclick = () => { view.setMonth(view.getMonth() + 1); render(); };
 $('rate').oninput = e => { worker().rate = Math.max(0, +e.target.value || 0); save();
   // refresh numbers without re-rendering the input (keeps keyboard open)
-  const w = worker(); const days = w.days[key()] || []; const earned = days.length * w.rate; const paid = sum(monthPayments(w)); const due = earned - paid;
+  const w = worker(); const days = w.days[key()] || []; const earned = days.length * w.rate + sum(monthExtras(w)); const paid = sum(monthPayments(w)); const due = earned - paid;
   $('sEarn').textContent = money(earned);
   $('due').textContent = money(Math.abs(due));
   $('due').className = 'due ' + (due > 0 ? 'pos' : due < 0 ? 'neg' : 'zero');
@@ -404,12 +455,25 @@ $('addPay').onclick = () => {
   save(); render(); toast('বেতন যোগ হয়েছে');
 };
 
+$('kindOvertime').onclick = () => { extraKind = 'overtime'; render(); };
+$('kindGari').onclick = () => { extraKind = 'gari'; render(); };
+$('addExtra').onclick = () => {
+  const amt = +$('eAmt').value;
+  if (!(amt > 0)) { toast('টাকার পরিমাণ লিখুন'); $('eAmt').focus(); return; }
+  const date = $('eDate').value || todayStr();
+  const w = worker(); if (!w.extras) w.extras = [];
+  w.extras.push({id: uid(), date, kind: extraKind, amount: amt, note: $('eNote').value.trim()});
+  $('eAmt').value = ''; $('eNote').value = '';
+  const d = new Date(date + 'T00:00:00'); view = new Date(d.getFullYear(), d.getMonth(), 1);
+  save(); render(); toast(extraKind === 'gari' ? 'গাড়ি ভাড়া যোগ হয়েছে' : 'Overtime যোগ হয়েছে');
+};
+
 $('rename').onclick = () => ask('নতুন নাম', worker().name, name => { worker().name = name; save(); render(); });
 $('delWorker').onclick = () => {
   const w = worker();
   if (!confirm('"' + w.name + '" এর সব হিসাব মুছে যাবে। নিশ্চিত?')) return;
   data.workers = data.workers.filter(x => x.id !== w.id);
-  if (!data.workers.length) data.workers.push({id: uid(), name: 'নতুন', rate: 0, days: {}, payments: []});
+  if (!data.workers.length) data.workers.push({id: uid(), name: 'নতুন', rate: 0, days: {}, payments: [], extras: []});
   current = data.workers[0].id; save(); render();
 };
 

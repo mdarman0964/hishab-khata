@@ -108,7 +108,8 @@ fetch('/hajira/api/data').then(r => r.json()).then(d => {
   (d.workers || []).forEach(w => {
     const n = ((w.days || {})[mk] || []).length; days += n;
     const paid = (w.payments || []).filter(p => p.date.startsWith(mk)).reduce((a, p) => a + (+p.amount || 0), 0);
-    due += n * (+w.rate || 0) - paid;
+    const extra = (w.extras || []).filter(e => e.date.startsWith(mk)).reduce((a, e) => a + (+e.amount || 0), 0);
+    due += n * (+w.rate || 0) + extra - paid;
   });
   $('hSum').textContent = 'এই মাসে ' + days + ' দিন কাজ · বাকি ' + money(due);
 }).catch(() => {});
